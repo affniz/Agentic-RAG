@@ -332,7 +332,7 @@ const link = "font-medium text-indigo-700 underline decoration-indigo-300 underl
 /** Connect a Google Drive folder: one-time OAuth client setup, "Connect Google Drive", choose a folder, sync. */
 /** onChanged: the connection changed (folder unselected, disconnected, ...), which changes which files are Drive's. */
 function DrivePanel({ running, lastJob, onSync, onChanged }: {
-  running: boolean; lastJob?: number; onSync: () => void; onChanged: () => void;
+  running: boolean; lastJob?: number; onSync: () => void; onChanged: () => Promise<void>;
 }) {
   const [st, setSt] = useState<DriveStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -349,7 +349,8 @@ function DrivePanel({ running, lastJob, onSync, onChanged }: {
     try {
       const next = await fn();
       if (next) setSt(next);
-      onChanged();
+      // Wait for the refresh: a sync started after it must not be overwritten by its older ingest state.
+      await onChanged();
       return true;
     } catch (e) {
       setError((e as Error).message);
