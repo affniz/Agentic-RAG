@@ -4,6 +4,11 @@ A retrieval-augmented generation system in which **Claude drives retrieval itsel
 what to search, splits compound questions into several searches, reformulates queries that miss,
 reads surrounding chunks for context, and answers with inline citations like `[policy.md#2]`.
 
+[![Demo: a question that needs five searches (person, manager, office, cost tier, amended hotel cap) answered with citations; then a Google Drive folder is synced and indexed, and a question about the new file is answered from it](assets/demo.gif)](assets/demo.mp4)
+
+*Demo (real Claude Haiku 5.5 answers, 1:20): a multi-step question over the `evals/hard` documents, the agent's trace
+and a cited chunk, then syncing a Google Drive folder and asking about the file it brought in. [MP4 version](assets/demo.mp4).*
+
 ## How it works
 
 ```
