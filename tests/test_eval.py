@@ -224,5 +224,5 @@ def test_feedback_export_strips_every_citation_form():
     from server.feedback import to_eval_questions
 
     rec = {"turn_id": "t1", "rating": "up", "question": "q", "created_at": 1, "citations": [],
-           "answer": "Ship in Q3 [Q3 #2 plan.md#0] and test [a.md#1, b.md#2]."}
+           "answer": "Ship in Q3 [Q3 #2 plan.md#0] and test [a.md#1, b.md#2] [plan [1Ab].md#3]."}
     assert to_eval_questions([rec])[0][0]["reference"] == "Ship in Q3 and test."

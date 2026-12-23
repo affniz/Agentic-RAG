@@ -103,7 +103,7 @@ class DemoClient:
 
 
 def _compose(result: str) -> str:
-    hits = re.findall(r"^(\[[^\]]+#\d+\])[^\n]*\n(.+?)(?=\n\n\[|\Z)", result, flags=re.S | re.M)
+    hits = re.findall(r"^(\[[^\n]+?#\d+\])[^\n]*\n(.+?)(?=\n\n\[|\Z)", result, flags=re.S | re.M)
     if not hits:
         return "I couldn't find anything about that in the knowledge base."
     lines = ["**Demo mode** - no model is called; these are the top search hits.\n"]

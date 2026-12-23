@@ -40,12 +40,15 @@ EMPTY_REPLY: list[dict[str, Any]] = [{"type": "text", "text": "(no text in respo
 
 # Citations in an answer: [source#n], or several in one bracket, [a.md#1, b.md#2]. A source name may
 # itself contain "#" (e.g. "Q3 #2 plan.md"), so the chunk number is the last "#<digits>" of each part.
+# It may also contain [brackets]: the Drive sync names duplicates "plan [1AbCdefg].md". Those are matched
+# as part of the name, unless they are a citation themselves ("[see [a.md#1]]" cites a.md#1).
 # Use find_citations() to read them; CITATION_RE matches whole brackets.
-CITATION_RE = re.compile(r"\[([^\[\]\n]*#\d+)\]")
+_NAME_CHAR = r"(?:[^\[\]\n]|\[(?![^\[\]\n]*#\d+\])[^\[\]\n]*\])"  # one character, or a whole [bracketed] part
+CITATION_RE = re.compile(rf"\[({_NAME_CHAR}*#\d+)\]")
 _CITATION_PART = re.compile(r"\s*(.+?)#(\d+)\s*(?:[,;]|$)")
 # A chunk label at the start of a line of tool output (see Chunk.render), as opposed to a
 # citation-like string that happens to appear inside a chunk's text.
-LABEL_RE = re.compile(r"^\[([^\[\]\n]+)#(\d+)\]", re.M)
+LABEL_RE = re.compile(rf"^\[({_NAME_CHAR}+)#(\d+)\]", re.M)
 
 
 def find_citations(text: str) -> list[tuple[str, int]]:

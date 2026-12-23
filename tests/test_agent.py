@@ -316,6 +316,30 @@ def test_find_citations_handles_hash_in_names_and_grouped_brackets():
     assert find_citations("[a.md#1](http://x) [link] [#3] [no number#] text#2]") == [("a.md", 1)]
 
 
+def test_find_citations_handles_brackets_in_names():
+    from rag.agent import find_citations
+
+    assert find_citations("A [plan [1AbCdefg].md#0] and [a.md#1, plan [x].md#2].") == [
+        ("plan [1AbCdefg].md", 0), ("a.md", 1), ("plan [x].md", 2)]
+    assert find_citations("[see [a.md#1]] [[b.md#2]] [see [a.md#1], b.md#3]") == [("a.md", 1), ("b.md", 2), ("a.md", 1)]
+    assert find_citations("[" * 5000 + "a" * 5000) == []  # and no blow-up on text that never closes
+
+
+def test_citations_of_a_document_with_brackets_in_its_name_resolve(kb):
+    name = "plan [1AbCdefg].md"  # how the Drive sync names a duplicate
+    docs = kb.index_dir.parent / "docs"
+    (docs / name).write_text("# Plan\nThe launch budget is 5000 euros.")
+    kb.ingest(docs)
+    client = FakeClient([
+        message(stop_reason="tool_use", content=[tool("t1", "search_knowledge_base", query="budget", k=1, source=name)]),
+        message(stop_reason="end_turn", content=[text(f"5000 euros [{name}#0].")]),
+    ])
+    cite, = RagAgent(kb, client=client).ask("q").citations
+    assert (cite["source"], cite["index"], cite["found"], cite["shown"]) == (name, 0, True, True)
+    demo = RagAgent(kb, client=DemoClient(delay=0)).ask("launch budget euros")
+    assert name in {c["source"] for c in demo.citations}
+
+
 def test_citations_of_a_document_with_hash_in_its_name_resolve(kb):
     docs = kb.index_dir.parent / "docs"
     (docs / "Q3 #2 plan.md").write_text("# Plan\nShip the search page in Q3.")
