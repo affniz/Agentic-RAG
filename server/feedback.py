@@ -16,6 +16,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from rag.agent import CITATION_RE
+
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 
@@ -85,7 +87,7 @@ class FeedbackStore:
             self.file.write(data)
 
 
-CITATION = re.compile(r"\s*\[[^\[\]\n]*#\d+\]")  # one or more citations in a bracket, see rag/agent.py
+CITATION = re.compile(r"\s*" + CITATION_RE.pattern)  # one or more citations in a bracket
 
 
 def to_eval_questions(records: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

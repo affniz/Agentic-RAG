@@ -232,8 +232,9 @@ export function Steps({ steps, timings = [], streaming }: { steps: Step[]; timin
 // ---------------------------------------------------------------- answer + citations
 
 // [source#n], or several in one bracket: [a.md#1, b.md#2]. A source name may contain "#", so the chunk
-// number is the last "#<digits>" of each part. Same rules as find_citations() in rag/agent.py.
-const CITE = /\[([^[\]\n]*#\d+)\]/g;
+// number is the last "#<digits>" of each part. It may also contain [brackets], as in "plan [1AbCdefg].md",
+// unless they are a citation themselves. Same rules as find_citations() in rag/agent.py.
+const CITE = /\[((?:[^[\]\n]|\[(?![^[\]\n]*#\d+\])[^[\]\n]*\])*#\d+)\]/g;
 const CITE_PART = /\s*(.+?)#(\d+)\s*(?:[,;]|$)/g;
 
 export type CiteRef = { source: string; index: number };
@@ -255,12 +256,12 @@ export function citationOrder(text: string): CiteRef[] {
 // Parentheses too, which encodeURIComponent keeps: "Policy (2025).md" would otherwise end the link early.
 const citeTarget = (s: string) => encodeURIComponent(s).replace(/\(/g, "%28").replace(/\)/g, "%29");
 
-/** Each citation as a `cite:` link, which Answer renders as a numbered button. */
+/** Each citation as a `cite:` link, which Answer renders as a numbered button (so the link text isn't shown). */
 const linkCitations = (text: string) =>
   text.replace(CITE, (whole, inner: string) => {
     const refs = citeParts(inner);
     return refs.length
-      ? refs.map((r) => `[${r.source}#${r.index}](cite:${citeTarget(r.source)}:${r.index})`).join("")
+      ? refs.map((r) => `[cite](cite:${citeTarget(r.source)}:${r.index})`).join("")
       : whole;
   });
 

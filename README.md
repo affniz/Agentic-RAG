@@ -209,7 +209,7 @@ docker run -p 127.0.0.1:8000:8000 -e ANTHROPIC_API_KEY -v rag-data:/data agentic
 `.github/workflows/ci.yml` runs on every pull request and push to `main`:
 
 1. **Python tests:** `pytest`; no API key needed.
-2. **Frontend:** type-check and production build.
+2. **Frontend:** type-check, production build and `npm test`.
 3. **Docker image:** builds the image and runs the smoke test. On pushes to `main` it also publishes
    `ghcr.io/<owner>/<repo>:latest` and `:sha-<commit>` to the GitHub Container Registry, for both
    `linux/amd64` and `linux/arm64` (Apple Silicon, ARM servers); the arm64 image is built under QEMU.
