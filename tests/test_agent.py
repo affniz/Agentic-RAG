@@ -62,6 +62,43 @@ def test_refusal(kb):
     assert ans.stop == "refusal"
 
 
+def test_refused_question_is_dropped_from_the_history(kb):
+    # Refusals come back with no content; resending that empty reply would fail every later question.
+    client = FakeClient([
+        message(stop_reason="end_turn", content=[text("a1")]),
+        message(stop_reason="tool_use", content=[tool("t1", "list_documents")]),
+        message(stop_reason="refusal", content=[]),
+        message(stop_reason="end_turn", content=[text("a3")]),
+    ])
+    agent = RagAgent(kb, client=client)
+    agent.ask("q1")
+    assert agent.ask("q2").stop == "refusal"
+    assert agent.ask("q3").text == "a3"
+    sent = client.requests[-1]["messages"]
+    assert [m["role"] for m in sent] == ["user", "assistant", "user"]
+    assert (sent[0]["content"], sent[2]["content"]) == ("q1", "q3")
+
+
+def test_refusal_of_the_forced_final_answer(kb):
+    client = FakeClient([
+        message(stop_reason="tool_use", content=[tool("t1", "list_documents")]),
+        message(stop_reason="refusal", content=[]),
+    ])
+    agent = RagAgent(kb, client=client, max_steps=1)
+    assert agent.ask("q").stop == "refusal" and agent.messages == []
+
+
+def test_empty_replies_are_never_sent_back(kb):
+    client = FakeClient([message(stop_reason="end_turn", content=[]),
+                         message(stop_reason="end_turn", content=[text("ok")])])
+    agent = RagAgent(kb, client=client)
+    # As saved to disk before refused questions were dropped.
+    agent.messages = [{"role": "user", "content": "q0"}, {"role": "assistant", "content": []}]
+    agent.ask("q1")
+    agent.ask("q2")
+    assert all(m["content"] for m in client.requests[-1]["messages"])
+
+
 def test_history_carries_across_questions(kb):
     client = FakeClient([
         message(stop_reason="end_turn", usage=usage(100, 50), content=[text("a1")]),

@@ -35,6 +35,9 @@ CONTEXT_MANAGEMENT: dict[str, Any] = {
     }]
 }
 
+# Stands in for a reply with no content: the API rejects an empty assistant message in the history.
+EMPTY_REPLY: list[dict[str, Any]] = [{"type": "text", "text": "(no text in response)"}]
+
 # Citations in an answer: [source#n], or several in one bracket, [a.md#1, b.md#2]. A source name may
 # itself contain "#" (e.g. "Q3 #2 plan.md"), so the chunk number is the last "#<digits>" of each part.
 # Use find_citations() to read them; CITATION_RE matches whole brackets.
@@ -369,6 +372,8 @@ class RagAgent:
         return results
 
     def ask(self, question: str) -> Answer:
+        self._fill_empty_replies()
+        before = len(self.messages)  # where this question starts in the history
         self._close_pending_tool_calls()
         self.messages.append({"role": "user", "content": question})
         usage = Usage()
@@ -384,15 +389,21 @@ class RagAgent:
             self.on_event({"type": "usage", "usage": usage, "cost_usd": ans.cost_usd})
             return ans
 
+        def refused() -> Answer:
+            # Forget the question: a refusal usually has no content, which the API doesn't accept as an
+            # earlier message, and resending a declined question can get the next one declined too.
+            del self.messages[before:]
+            return finish("(The model declined to answer this request.)", "refusal")
+
         stop = "step_limit"
         for step in range(1, self.max_steps + 1):
             response = self._create(step)
             usage.add(response.usage, _served_by(response, self.model))
             # Append the full content (thinking + tool_use blocks), never just the text.
-            self.messages.append({"role": "assistant", "content": response.content})
+            self.messages.append({"role": "assistant", "content": response.content or EMPTY_REPLY})
 
             if response.stop_reason == "refusal":
-                return finish("(The model declined to answer this request.)", "refusal")
+                return refused()
             if response.stop_reason == "max_tokens":
                 return finish(_text(response) + "\n\n(Answer truncated: hit max_tokens.)", "max_tokens")
             if response.stop_reason != "tool_use":
@@ -409,13 +420,21 @@ class RagAgent:
         self.messages.append({"role": "user", "content": "Stop searching and answer now with the evidence you have."})
         response = self._create(len(self._timings) + 1, tool_choice={"type": "none"})
         usage.add(response.usage, _served_by(response, self.model))
-        self.messages.append({"role": "assistant", "content": response.content})
+        self.messages.append({"role": "assistant", "content": response.content or EMPTY_REPLY})
+        if response.stop_reason == "refusal":
+            return refused()
         return finish(_text(response) or "(no text in response)", stop)
+
+    def _fill_empty_replies(self) -> None:
+        """Repair conversations saved with an empty reply (e.g. after a refusal), which the API rejects."""
+        for m in self.messages:
+            if m["role"] == "assistant" and not m["content"]:
+                m["content"] = EMPTY_REPLY
 
     def _close_pending_tool_calls(self) -> None:
         """Answer tool calls the history left open, so the next request is valid.
 
-        A response that stops at max_tokens or with a refusal can end in a tool_use block that was
+        A response that stops at max_tokens can end in a tool_use block that was
         never run. The API rejects any later request whose tool_use has no tool_result, which would
         break every following question in the chat (and conversations saved in that state).
         """
