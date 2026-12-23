@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 import chromadb
+from chromadb.api.shared_system_client import SharedSystemClient
 from chromadb.utils import embedding_functions
 from pypdf import PdfReader
 from pypdf.errors import DependencyError, FileNotDecryptedError
@@ -354,20 +355,30 @@ class KnowledgeBase:
         self.index_dir = Path(index_dir)
         self.pdf_ocr = pdf_ocr
         self.index_dir.mkdir(parents=True, exist_ok=True)
-        self._client = chromadb.PersistentClient(path=str(self.index_dir / "chroma"))
         # all-MiniLM-L6-v2 run locally via ONNX - no API key, no torch.
         self._embed = embedding_functions.DefaultEmbeddingFunction()
-        self._col = self._get_collection()
         self._chunks_file = self.index_dir / "chunks.json"
         self._manifest_file = self.index_dir / "manifest.json"
+        # The manifest file that _index and _col were opened for; read first, so a later ingest is noticed.
+        self._loaded = self._manifest_stamp()
+        self._open_vectors()
         self.reranker = reranker or (Reranker() if rerank else None)
         self._index = _Index.build([])
         self._ingest_lock = threading.Lock()
+        self._reload_lock = threading.Lock()  # guards _index together with _loaded
         self._load()
 
     @property
     def chunks(self) -> list[Chunk]:
-        return self._index.chunks
+        return self._current().chunks
+
+    def _open_vectors(self) -> None:
+        """Open the vector collection as it is on disk now. Chroma shares one client per folder within a
+        process, and that client never notices vectors another process added, so ask for a new one.
+        The old one keeps working for searches already using it."""
+        SharedSystemClient._identifier_to_system.pop(str(self.index_dir / "chroma"), None)
+        self._client = chromadb.PersistentClient(path=str(self.index_dir / "chroma"))
+        self._col = self._get_collection()
 
     def _get_collection(self):
         return self._client.get_or_create_collection(
@@ -390,6 +401,27 @@ class KnowledgeBase:
     def _load(self) -> None:
         if self._manifest().get("version") == INDEX_VERSION:
             self._index = _Index.build(self._saved_chunks())
+
+    def _manifest_stamp(self) -> tuple[int, int, int] | None:
+        """Identifies the manifest file on disk: every ingest replaces it with a new file."""
+        try:
+            st = self._manifest_file.stat()
+        except FileNotFoundError:
+            return None
+        return st.st_ino, st.st_mtime_ns, st.st_size
+
+    def _current(self) -> _Index:
+        """The index to read from, reloaded first if another process (e.g. the CLI while the server
+        runs) has re-indexed this folder. Costs one stat() when nothing changed."""
+        if self._manifest_stamp() == self._loaded:
+            return self._index
+        with self._reload_lock:
+            stamp = self._manifest_stamp()  # taken before reading, so a newer ingest triggers another reload
+            if stamp is not None and stamp != self._loaded:
+                self._open_vectors()
+                self._load()
+                self._loaded = stamp
+            return self._index
 
     def indexed_files(self) -> dict[str, str]:
         """{relative path: sha256} of the files the index was last built from."""
@@ -429,6 +461,7 @@ class KnowledgeBase:
             return self._ingest(docs_dir, rebuild, on_progress or (lambda *_: None), set(force))
 
     def _ingest(self, docs_dir: Path, rebuild: bool, progress: ProgressFn, force: set[str]) -> IngestReport:
+        self._current()  # start from what is on disk, vectors included
         manifest = self._manifest()
         # The chunks the manifest describes, read from disk rather than taken from memory: another
         # KnowledgeBase on this folder (the CLI while the server runs, a second instance in the same
@@ -436,9 +469,10 @@ class KnowledgeBase:
         # in-memory chunks would save the old text again as if it were up to date.
         old_chunks = self._saved_chunks() if manifest.get("version") == INDEX_VERSION else []
         if rebuild or manifest.get("version") != INDEX_VERSION:
+            self._get_collection()  # so there is one to delete, even after an interrupted rebuild
             self._client.delete_collection(COLLECTION)
-            self._col = self._get_collection()
             old_chunks, manifest = [], {}
+        self._col = self._get_collection()  # looked up again: an interrupted rebuild leaves none
         old_hashes: dict[str, str] = manifest.get("files", {})
 
         current: dict[str, Path] = {
@@ -511,9 +545,12 @@ class KnowledgeBase:
         now = time.time()
         old_times: dict[str, float] = manifest.get("indexed_at", {})
         times = {rel: now if rel in reread or rel not in old_times else old_times[rel] for rel in new_hashes}
-        _write_atomic(self._manifest_file, json.dumps(
-            {"version": INDEX_VERSION, "files": new_hashes, "indexed_at": times, "errors": failed}))
-        self._index = _Index.build(chunks)  # atomic swap
+        index = _Index.build(chunks)
+        with self._reload_lock:
+            _write_atomic(self._manifest_file, json.dumps(
+                {"version": INDEX_VERSION, "files": new_hashes, "indexed_at": times, "errors": failed}))
+            self._index = index  # atomic swap
+            self._loaded = self._manifest_stamp()
 
         # 4. Only now delete vectors nothing refers to any more (old versions of edited chunks,
         # removed files, leftovers of an interrupted ingest), so vector search never has a gap.
@@ -600,7 +637,7 @@ class KnowledgeBase:
         """
         if mode not in SEARCH_MODES:
             raise ValueError(f"mode must be one of {SEARCH_MODES}")
-        idx = self._index  # one consistent snapshot for the whole search
+        idx = self._current()  # one consistent snapshot for the whole search
         if not idx.chunks:
             return []
         use_rerank = (self.reranker is not None) if rerank is None else (rerank and self.reranker is not None)
@@ -642,11 +679,11 @@ class KnowledgeBase:
 
     def get_chunks(self, source: str, start: int, end: int) -> list[Chunk]:
         """Chunks `start`..`end` (inclusive) of one document."""
-        lst = self._index.by_source.get(source, [])
+        lst = self._current().by_source.get(source, [])
         lo = bisect.bisect_left(lst, start, key=lambda c: c.index)
         hi = bisect.bisect_right(lst, end, key=lambda c: c.index)
         return lst[lo:hi]
 
     def sources(self) -> dict[str, int]:
         """{document: number of chunks}."""
-        return {source: len(lst) for source, lst in self._index.by_source.items()}
+        return {source: len(lst) for source, lst in self._current().by_source.items()}

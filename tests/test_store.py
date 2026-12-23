@@ -531,6 +531,39 @@ def test_ingest_by_another_instance_is_not_undone(tmp_path):
 
 
 
+def test_index_changed_by_another_process_is_picked_up(tmp_path):
+    # The server's KnowledgeBase stays open while `python main.py ingest` runs in another process.
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.md").write_text("# Policy\n\nThe hotel cap is 100 dollars.\n")
+    kb = KnowledgeBase(tmp_path / "idx", rerank=False)
+    kb.ingest(docs)
+
+    def cli_ingest(*args):
+        subprocess.run([sys.executable, "main.py", "--index", str(tmp_path / "idx"), "--no-rerank", "ingest", str(docs),
+                        *args], cwd=Path(__file__).parents[1], check=True, capture_output=True)
+
+    def top(query):
+        return [c.source for c, _ in kb.search(query, k=1, mode="vector")]
+
+    (docs / "b.md").write_text("# Parking\n\nParking costs 12 euros a day.\n")
+    cli_ingest()
+    assert kb.sources() == {"a.md": 1, "b.md": 1}
+    assert top("parking price") == ["b.md"]
+
+    (docs / "a.md").write_text("# Policy\n\nThe hotel cap is 250 dollars.\n")
+    cli_ingest("--rebuild")  # replaces the vector collection
+    assert top("hotel cap") == ["a.md"] and "250" in kb.get_chunks("a.md", 0, 0)[0].text
+    (docs / "c.md").write_text("# Pets\n\nDogs are welcome on Fridays.\n")
+    cli_ingest("--rebuild")
+    r = kb.ingest(docs)  # no search in between: "Re-index" right after a rebuild
+    assert r.embedded == 0 and top("can I bring my dog") == ["c.md"]
+
+
 def test_report_doesnt_count_failed_files_as_unchanged(tmp_path):
     from pypdf import PdfWriter
 
