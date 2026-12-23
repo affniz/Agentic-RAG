@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "./api";
 import type { ChunkView, Citation, ConversationSummary, Feedback, Health, ModelCall, Step, Turn } from "./types";
@@ -264,6 +264,11 @@ const linkCitations = (text: string) =>
       : whole;
   });
 
+/** Images in model output are never loaded: a document could trick the model into writing an image whose
+ *  address carries private text, and the browser would send it with no click. */
+export const NoImage = ({ alt }: { alt?: string }) =>
+  <span className="text-zinc-500">[image not shown{alt ? `: ${alt}` : ""}]</span>;
+
 export function Answer({ turn, onCite, onFeedback }: {
   turn: Turn;
   onCite: (c: CiteRef) => void;
@@ -279,8 +284,9 @@ export function Answer({ turn, onCite, onFeedback }: {
       <div className={`prose-answer text-[15px] ${turn.streaming ? "cursor" : ""} ${turn.stop === "error" ? "text-red-600" : ""}`}>
         <ReactMarkdown
           remarkPlugins={[remarkGfm]}
-          urlTransform={(u) => u}
+          urlTransform={(u) => (u.startsWith("cite:") ? u : defaultUrlTransform(u))}
           components={{
+            img: ({ alt }) => <NoImage alt={alt} />,
             a: ({ href, children }) => {
               if (href?.startsWith("cite:")) {
                 const [, src, idx] = href.match(/^cite:(.*):(\d+)$/) ?? [];
