@@ -443,6 +443,15 @@ def test_conversation_reports_while_it_is_answering(client):
     assert not after["answering"] and [m["role"] for m in after["messages"]] == ["user", "assistant"]
 
 
+def test_pages_may_only_contact_this_server(client, tmp_path):
+    import server.app as app_module
+
+    page = tmp_path / "index.html"
+    page.write_text("<!doctype html>")
+    policy = app_module._page(page).headers["content-security-policy"]
+    assert "default-src 'self'" in policy and "img-src 'self' data:;" in policy
+
+
 def test_unknown_api_route_is_a_404_not_the_app(client):
     r = client.get("/api/no-such-thing")
     assert r.status_code == 404 and "json" in r.headers["content-type"]

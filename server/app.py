@@ -458,6 +458,16 @@ def _sse(event: dict[str, Any]) -> str:
 
 # ---------------------------------------------------------------- frontend
 
+# Only this server's own files and API: a second line of defence against model output that would make the
+# browser contact another site (the chat also never renders images, see NoImage in components.tsx).
+PAGE_POLICY = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+               "object-src 'none'; base-uri 'self'")
+
+
+def _page(file: Path) -> FileResponse:
+    return FileResponse(file, headers={"Content-Security-Policy": PAGE_POLICY})
+
+
 if DIST.exists():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
@@ -467,5 +477,5 @@ if DIST.exists():
             raise HTTPException(404, "not found")
         file = (DIST / path).resolve()
         if path and file.is_file() and file.is_relative_to(DIST.resolve()):
-            return FileResponse(file)
-        return FileResponse(DIST / "index.html")
+            return _page(file)
+        return _page(DIST / "index.html")

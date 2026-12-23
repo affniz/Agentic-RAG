@@ -34,7 +34,7 @@ jobs:
       - run: python -m pytest -q
 
   frontend:
-    name: Frontend type-check and build
+    name: Frontend type-check, build and tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -49,6 +49,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run build  # tsc -b && vite build
+      - run: npm test
 
   docker:
     name: Docker image

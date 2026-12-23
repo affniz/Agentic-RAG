@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "./api";
-import { Icon } from "./components";
+import { Icon, NoImage } from "./components";
 import { modelLabel } from "./settings";
 import type {
   Effort, Estimate, EvalJob, EvalRequest, EvalRow, EvalRun, EvalSet, EvalSystem, ExportResult, FeedbackRecord, Health,
@@ -663,7 +663,7 @@ function RunDetail({ file, onClose }: { file: string; onClose: () => void }) {
                           <div className="text-xs font-medium uppercase tracking-wide text-zinc-500">
                             Answer <span className="font-normal normal-case">· {r.api_calls} API calls, {r.tool_calls} tool calls, {r.seconds}s{r.stop !== "end_turn" ? `, stopped: ${r.stop}` : ""}</span>
                           </div>
-                          <div className="prose-answer mt-1 text-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{r.answer}</ReactMarkdown></div>
+                          <div className="prose-answer mt-1 text-sm"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ img: ({ alt }) => <NoImage alt={alt} /> }}>{r.answer}</ReactMarkdown></div>
                           {!!r.unseen_citations?.length && (
                             <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Cited without having read: {r.unseen_citations.join(", ")}</p>
                           )}
