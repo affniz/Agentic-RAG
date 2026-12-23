@@ -148,6 +148,14 @@ is unavailable, the answer must say so to be correct. Ignore citation markers li
 wording, and extra detail that doesn't contradict the reference."""
 
 
+class NoVerdict(Exception):
+    """The judge replied without a verdict (a refusal, or cut off). Its usage still has to be paid for."""
+
+    def __init__(self, stop_reason: str | None, usage: Any):
+        super().__init__(f"the judge returned no verdict ({stop_reason})")
+        self.usage = usage
+
+
 def judge(client: Any, q: dict[str, Any], answer: str, model: str = JUDGE_MODEL) -> tuple[Verdict, Any]:
     opts = request_options(model)  # refusal fallback where the model has one (needs the beta endpoint)
     api = client.beta.messages if opts else client.messages
@@ -165,7 +173,7 @@ def judge(client: Any, q: dict[str, Any], answer: str, model: str = JUDGE_MODEL)
         **opts,
     )
     if response.parsed_output is None:  # refusal or truncation
-        return Verdict(reasoning=f"judge returned no verdict ({response.stop_reason})", verdict="incorrect"), response.usage
+        raise NoVerdict(response.stop_reason, response.usage)
     return response.parsed_output, response.usage
 
 
@@ -230,6 +238,8 @@ def answer_eval(
             verdict, judge_usage = judge(client, q, ans.text, judge_model)
         except FATAL_API_ERRORS:
             raise  # a bad key or permission fails every question: stop instead of erroring each one
+        except NoVerdict as e:  # says nothing about the answer: an error, not "incorrect"
+            return {**_error_row(q, sysname, rep, ans, elapsed, e), "judge_cost_usd": _cost(e.usage, judge_model)}
         except Exception as e:  # one failed question (rate limit, overload, ...) must not lose the run
             return _error_row(q, sysname, rep, ans, time.time() - start, e)
         sources = q.get("sources", [])
