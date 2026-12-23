@@ -193,6 +193,25 @@ def test_a_failed_question_is_recorded_and_the_run_goes_on(kb, tmp_path):
     assert len(bad) == 2 and all(x["verdict"] == "error" and "overloaded" in x["error"] for x in bad)
 
 
+def test_a_judge_without_a_verdict_is_an_error_not_a_wrong_answer(kb, tmp_path):
+    import json
+    from pathlib import Path
+
+    class SilentJudge(FakeAnthropic):
+        def _parse(self, **kw):
+            if "salary?" in kw["messages"][0]["content"]:  # question b: refused or cut off
+                return NS(parsed_output=None, stop_reason="refusal", usage=usage(1000, 100))
+            return super()._parse(**kw)
+
+    s = answer_eval(kb, EVAL_QS, model="claude-haiku-5-5", systems=("agentic",), out_dir=tmp_path,
+                    client=SilentJudge(), log=lambda _: None)
+    r = s["systems"]["agentic"]
+    assert r["errors"] == 1 and r["correct"] == 1.0
+    bad = next(x for x in json.loads(Path(s["results_file"]).read_text())["rows"] if x["id"] == "b")
+    assert bad["verdict"] == "error" and "refusal" in bad["error"] and bad["answer"]
+    assert bad["judge_cost_usd"] == pytest.approx((1000 * 2 + 100 * 10) / 1e6)  # still counted as spent
+
+
 def test_an_invalid_api_key_stops_the_eval(kb, tmp_path):
     import anthropic
     import httpx
